@@ -4,19 +4,21 @@ void Matrix::init() {
     FastLED.addLeds<WS2811, MATRIX_PIN, GRB>(leds, MATRIX_SIZE);
     FastLED.setMaxPowerInVoltsAndMilliamps(5, POWER_LIMIT);
     FastLED.setBrightness(BRIGHTNESS);
-    FastLED.clearData();
-    FastLED.show();
 
     effects[0] = &confetti;
     effects[1] = &fire;
     effects[2] = &snow;
-    effectsCount = 3;
+    effects[3] = &snake;
+    effectsCount = 4;
     currentEffect = 0;
 
     for (int i = 0; i < effectsCount; i++) {
         effects[i]->init();
     }
     Serial.println("Matrix initialized with WS2811 chipset on pin " + String(MATRIX_PIN));
+    
+    FastLED.clearData();
+    show();
 }
 
 void Matrix::update(StateManager &stateManager, Clock& clock)
@@ -25,7 +27,6 @@ void Matrix::update(StateManager &stateManager, Clock& clock)
     bool stateChanged = currentState != lastState;
     bool effectChanged = stateManager.isEffectChanged();
     if(stateChanged) lastState = currentState;
-    std::array<byte, 3> time = clock.getTime();
 
     switch(currentState){
         case State::EFFECTS: 
@@ -37,7 +38,7 @@ void Matrix::update(StateManager &stateManager, Clock& clock)
             break;
         case State::CLOCK: 
             if(clock.isTimeChanged() || stateChanged) {
-
+                std::array<byte, 3> time = clock.getTime();
                 playClock(time[0], time[1]);
             }
             break;
@@ -66,6 +67,18 @@ void Matrix::drawPixel(int x, int y, CRGB color) {
     leds[index] = color;
 }
 
+// FastLED обрывает кадр, если передача запнулась на чтении кода из flash
+// (например, сразу после работы модели змейки). Оборванный кадр отправляем заново.
+bool Matrix::show() {
+    for (int i = 0; i < SHOW_ATTEMPTS; i++) {
+        if (i > 0) delayMicroseconds(LED_RESET_US);
+        const uint32_t sent = _frame_cnt;
+        FastLED.show();
+        if (_frame_cnt != sent) return true;
+    }
+    return false;
+}
+
 void Matrix::clear(){
     FastLED.clearData();
 }
@@ -73,7 +86,7 @@ void Matrix::clear(){
 void Matrix::off()
 {
     FastLED.clearData();
-    FastLED.show();
+    show();
 }
 
 void Matrix::setBrightness(int brightness){
@@ -90,7 +103,7 @@ void Matrix::fillScreen(CRGB color)
     {
         leds[i] = color;
     }
-    FastLED.show();
+    show();
 }
 
 void Matrix::drawDigit(int digit, int x, int y)
@@ -114,8 +127,14 @@ void Matrix::drawColon(int x, int y)
 }
 
 void Matrix::playEffect(){
+    // скорость эффектов не должна зависеть от того, сколько длится loop()
+    const uint32_t now = millis();
+    if (now - lastFrameTime < FRAME_TIME) return;
+    lastFrameTime += FRAME_TIME;
+    if (now - lastFrameTime >= FRAME_TIME) lastFrameTime = now;   // отстали - не догоняем
+
     effects[currentEffect]->update(leds);
-    FastLED.show();
+    show();
 }
 
 void Matrix::playClock(byte hour, byte minute) {
@@ -131,5 +150,5 @@ void Matrix::playClock(byte hour, byte minute) {
     drawColon(8, TIME_Y);
     drawDigit(min1, MIN1_X, TIME_Y);
     drawDigit(min2, MIN2_X, TIME_Y);
-    FastLED.show();
+    show();
 }

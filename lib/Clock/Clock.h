@@ -16,6 +16,7 @@ public:
 
 private:
     byte lastHour = 0, lastMinute = 0, lastDay = 0, lastMonth = 0, lastYear = 0;
+    std::array<byte, 3> lastTime{};   // последнее верно прочитанное время
     DS3231 rtc; // Create an instance of the DS3231 class
 
     void setTime(byte hour, byte minute, byte second);

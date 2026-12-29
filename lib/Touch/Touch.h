@@ -45,11 +45,27 @@ public:
 
     boolean isStep(byte clicks = 0);
 
+    // Можно вызывать редко: касания между вызовами запоминает прерывание
     void update();
 
     void resetStates();
 private:
     static constexpr uint8_t TOUCH_PIN = D5;
+    static constexpr uint8_t EDGE_QUEUE_SIZE = 16;
+
+    struct Edge {
+        uint32_t time;
+        bool state;
+    };
+
+    static void onEdge(void *arg);              // прерывание по изменению пина
+    bool nextEdge(Edge &edge, uint32_t &now);   // false - очередь пуста, now - текущее время
+    void process(bool state, uint32_t thisMls);
+
+    volatile Edge _edges[EDGE_QUEUE_SIZE];
+    volatile uint8_t _edgeHead = 0;             // самый старый фронт
+    volatile uint8_t _edgeCount = 0;
+
     TouchFlags flags;
     uint16_t _debounce = 60;
     uint16_t _timeout = 1000;
@@ -57,7 +73,7 @@ private:
     uint16_t _step_timeout = 400;
     uint8_t touch_counter = 0, last_counter = 0, last_hold_counter = 0;
     uint32_t touch_timer = 0;    
-    bool touch_state = false;
+    bool touch_state = false;   // уровень после последнего обработанного фронта
     bool touch_flag = false;
 };
 

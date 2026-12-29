@@ -2,6 +2,9 @@
 
 void Clock::init() {
     Wire.begin();
+    // Если ESP перезагрузилась посреди чтения, DS3231 продолжает держать SDA.
+    // Wire.status() дотактовывает шину и освобождает её.
+    Wire.status();
 
     // setTime(19, 56, 0);
     // setDate(25, 8, 31);
@@ -32,6 +35,12 @@ std::array<byte, 3> Clock::getTime()
     time[1] = rtc.getMinute();
     time[2] = rtc.getSecond();
 
+    // при сбое шины приходит мусор вроде 25:165:165
+    if (time[0] > 23 || time[1] > 59 || time[2] > 59) {
+        Wire.status();
+        return lastTime;
+    }
+    lastTime = time;
     return time;
 }
 

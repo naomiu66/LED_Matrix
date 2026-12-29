@@ -3,6 +3,8 @@
 void Touch::init()
 {
     pinMode(TOUCH_PIN, INPUT_PULLUP);
+    touch_state = digitalRead(TOUCH_PIN) == HIGH;
+    attachInterruptArg(digitalPinToInterrupt(TOUCH_PIN), onEdge, this, CHANGE);
     Serial.println("Touch sensor initialized on pin: " + String(TOUCH_PIN));
 }
 
@@ -99,15 +101,57 @@ void Touch::resetStates() {
     last_counter = 0;
 }
 
+void IRAM_ATTR Touch::onEdge(void *arg)
+{
+    Touch *self = static_cast<Touch *>(arg);
+    // если очередь полна, обновляем последний фронт: итоговый уровень останется верным
+    if (self->_edgeCount < EDGE_QUEUE_SIZE) self->_edgeCount++;
+    volatile Edge &edge = self->_edges[(self->_edgeHead + self->_edgeCount - 1) % EDGE_QUEUE_SIZE];
+    edge.time = millis();
+    edge.state = digitalRead(TOUCH_PIN) == HIGH;
+}
+
+bool Touch::nextEdge(Edge &edge, uint32_t &now)
+{
+    noInterrupts();
+    const bool found = _edgeCount > 0;
+    if (found) {
+        edge.time = _edges[_edgeHead].time;
+        edge.state = _edges[_edgeHead].state;
+        _edgeHead = (_edgeHead + 1) % EDGE_QUEUE_SIZE;
+        _edgeCount--;
+    }
+    // время берём вместе с проверкой очереди, чтобы следующий фронт не оказался раньше now
+    now = millis();
+    interrupts();
+    return found;
+}
+
+// loop() может надолго занять эффект (модель змейки), поэтому пин не опрашиваем,
+// а проигрываем запомненные прерыванием фронты с их настоящим временем.
 void Touch::update()
-{    
-    // читаем пин
-    touch_state = digitalRead(TOUCH_PIN) == HIGH;
-    
-    uint32_t thisMls = millis();
-    
+{
+    // клики, прочитанные после прошлого update()
+    if (flags.counter_reset) {
+        last_counter = 0;
+        flags.counter_flag = false;
+        flags.counter_reset = false;
+    }
+
+    Edge edge;
+    uint32_t now;
+    while (nextEdge(edge, now)) {
+        process(touch_state, edge.time);   // прежний уровень держался до этого момента
+        touch_state = edge.state;
+        process(touch_state, edge.time);
+    }
+    process(touch_state, now);
+}
+
+void Touch::process(bool state, uint32_t thisMls)
+{
     // нажатие
-    if (touch_state && !touch_flag) {
+    if (state && !touch_flag) {
         if (!flags.touch_deb) {
             flags.touch_deb = true;
             touch_timer = thisMls;
@@ -123,7 +167,7 @@ void Touch::update()
     }
 
     // отпускание
-    if (!touch_state && touch_flag) {
+    if (!state && touch_flag) {
         touch_flag = false;
         if (!flags.hold_flag) touch_counter++;
         flags.hold_flag = false;
@@ -141,7 +185,7 @@ void Touch::update()
     }
 
     // обработка удержания
-    if (touch_flag && touch_state && (thisMls - touch_timer >= _timeout) && !flags.hold_flag) {
+    if (touch_flag && state && (thisMls - touch_timer >= _timeout) && !flags.hold_flag) {
         flags.hold_flag = true;
         last_hold_counter = touch_counter;
         //btn_counter = 0;
@@ -153,16 +197,10 @@ void Touch::update()
     }
 
     // обработка накликивания
-    if ((thisMls - touch_timer >= _click_timeout) && (touch_counter != 0) &&  !touch_state) {
+    if ((thisMls - touch_timer >= _click_timeout) && (touch_counter != 0) &&  !state) {
         last_counter = touch_counter;
         touch_counter = 0;
         flags.counter_flag = true;
-    }
-    
-    if (flags.counter_reset) {
-        last_counter = 0;
-        flags.counter_flag = false;
-        flags.counter_reset = false;
     }
 }
 

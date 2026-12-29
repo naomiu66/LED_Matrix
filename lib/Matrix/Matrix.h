@@ -2,7 +2,8 @@
 #define MATRIX_H
 
 #define FASTLED_ALLOW_INTERRUPTS 0
-#define FASTLED_INTERRUPT_RETRY_COUNT 0
+#define FASTLED_INTERRUPT_RETRY_COUNT 0   // повторяет Matrix::show()
+#define FASTLED_DEBUG_COUNT_FRAME_RETRIES  // счётчик _frame_cnt для Matrix::show()
 
 #include <Arduino.h>
 #include <FastLED.h>
@@ -12,11 +13,13 @@
 #include <EffectConfetti/EffectConfetti.h>
 #include <EffectFire/EffectFire.h>
 #include <EffectSnow/EffectSnow.h>
+#include <EffectSnake/EffectSnake.h>
 
 enum class EffectType {
     CONFETTI,
     FIRE,
-    SNOW
+    SNOW,
+    SNAKE
 }; 
 
 class Matrix{
@@ -47,6 +50,7 @@ public:
         case EffectType::CONFETTI: return "Confetti";
         case EffectType::FIRE: return "Fire";
         case EffectType::SNOW: return "Snow";
+        case EffectType::SNAKE: return "Snake";
         default: return "Unknown";
     }
 }
@@ -90,11 +94,19 @@ private:
     EffectConfetti confetti;
     EffectFire fire;
     EffectSnow snow;
+    EffectSnake snake;
 
-    EffectBase* effects[3];  // базовый интерфейс
+    EffectBase* effects[4];  // базовый интерфейс
     uint8_t effectsCount;
     uint8_t currentEffect;
 
+    static constexpr uint32_t FRAME_TIME = 10;    // мс на кадр эффекта, вывод на ленту занимает ~8
+    uint32_t lastFrameTime = 0;
+
+    static constexpr int SHOW_ATTEMPTS = 10;
+    static constexpr uint16_t LED_RESET_US = 300; // диоды сбрасывают обрывок кадра
+
+    bool show();
     void drawDigit(int digit, int x, int y);
     void drawColon(int x, int y);
 };
